@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ধার খাতা — Loan Tracker</title>
+    <meta name="description" content="Track your loans with automatic date tracking, reasons, partial repayments, and Google Sheets sync.">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+Bengali:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Background Decorations -->
+        <div class="bg-orb bg-orb-1"></div>
+        <div class="bg-orb bg-orb-2"></div>
+        <div class="bg-orb bg-orb-3"></div>
+
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <div class="logo-section">
+                    <div class="logo-icon">
+                        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+                            <rect width="32" height="32" rx="8" fill="url(#logoGrad)"/>
+                            <path d="M8 12h16M8 16h16M8 20h10" stroke="white" stroke-width="2" stroke-linecap="round"/>
+                            <circle cx="24" cy="22" r="4" fill="#4ade80" stroke="white" stroke-width="1.5"/>
+                            <path d="M22.5 22l1 1 2-2" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <defs>
+                                <linearGradient id="logoGrad" x1="0" y1="0" x2="32" y2="32">
+                                    <stop stop-color="#6366f1"/>
+                                    <stop offset="1" stop-color="#8b5cf6"/>
+                                </linearGradient>
+                            </defs>
+                        </svg>
+                    </div>
+                    <div class="logo-text">
+                        <h1>ধার খাতা</h1>
+                        <p class="subtitle">Loan &amp; Repayment Tracker</p>
+                    </div>
+                </div>
+                <div class="header-stats">
+                    <div class="stat-card" id="totalEntriesStat">
+                        <span class="stat-label">মোট এন্ট্রি</span>
+                        <span class="stat-value" id="totalEntriesCount">0</span>
+                    </div>
+                    <div class="stat-card stat-card-loan" id="totalLoanStat">
+                        <span class="stat-label">মোট ধার</span>
+                        <span class="stat-value" id="totalLoanDisplay">৳0</span>
+                    </div>
+                    <div class="stat-card stat-card-paid" id="totalPaidStat">
+                        <span class="stat-label">মোট পরিশোধ</span>
+                        <span class="stat-value" id="totalPaidDisplay">৳0</span>
+                    </div>
+                    <div class="stat-card stat-card-highlight" id="totalAmountStat">
+                        <span class="stat-label">বাকি ধার</span>
+                        <span class="stat-value" id="totalAmountDisplay">৳0</span>
+                    </div>
+                </div>
+            </div>
+            <!-- Sync Status Bar -->
+            <div class="sync-bar" id="syncBar">
+                <div class="sync-left">
+                    <span class="sync-dot" id="syncDot"></span>
+                    <span class="sync-status-text" id="syncStatusText">Google Sheets সংযুক্ত নয়</span>
+                </div>
+                <div class="sync-right">
+                    <button class="btn-sync" id="syncNowBtn" title="এখনই সিংক করুন">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6"/><path d="M2.5 11.5a10 10 0 0 1 18.8-4.3M21.5 12.5a10 10 0 0 1-18.8 4.3"/></svg>
+                        সিংক
+                    </button>
+                    <button class="btn-setup" id="setupBtn" title="Google Sheets সেটআপ">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                        সেটআপ
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Add Entry Form -->
+            <section class="add-entry-section">
+                <div class="section-header">
+                    <h2>
+                        <span class="section-icon">✏️</span>
+                        নতুন এন্ট্রি যোগ করুন
+                    </h2>
+                    <p class="section-desc">নতুন ধারের তথ্য এখানে দিন — চাইলে সাথে পরিশোধের তথ্যও দিতে পারেন</p>
+                </div>
+                <form id="entryForm" class="entry-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="autoDate">
+                                <span class="label-icon">📅</span>
+                                এন্ট্রি ডেট (Auto)
+                            </label>
+                            <input type="text" id="autoDate" readonly class="input-readonly" placeholder="অটো জেনারেট হবে">
+                            <span class="input-hint">এন্ট্রি করার সময় অটো আসবে</span>
+                        </div>
+                        <div class="form-group">
+                            <label for="loanDate">
+                                <span class="label-icon">🗓️</span>
+                                ধার নেওয়ার তারিখ
+                            </label>
+                            <input type="date" id="loanDate" required>
+                            <span class="input-hint">কবে ধার নিয়েছেন সেই তারিখ</span>
+                        </div>
+                        <div class="form-group">
+                            <label for="reason">
+                                <span class="label-icon">📝</span>
+                                কারণ / Reason
+                            </label>
+                            <input type="text" id="reason" placeholder="যেমন: বাড়ির খরচ, পড়াশুনা..." required>
+                            <span class="input-hint">কেন ধার নিয়েছেন তা লিখুন</span>
+                        </div>
+                        <div class="form-group">
+                            <label for="amount">
+                                <span class="label-icon">💰</span>
+                                পরিমাণ (৳)
+                            </label>
+                            <input type="number" id="amount" placeholder="0.00" min="0" step="0.01" required>
+                            <span class="input-hint">কত টাকা ধার নিয়েছেন</span>
+                        </div>
+                    </div>
+
+                    <!-- Optional Initial Repayment -->
+                    <div class="initial-repay-wrapper">
+                        <label class="repay-toggle-label" for="hasInitialRepayment">
+                            <input type="checkbox" id="hasInitialRepayment">
+                            <span>💸 এই ধারের কিছু বা পুরোটা ইতিমধ্যে পরিশোধ করেছেন? (ঐচ্ছিক)</span>
+                        </label>
+                        <div class="form-grid initial-repay-fields hidden" id="initialRepayFields">
+                            <div class="form-group">
+                                <label for="initialPaidAmount">
+                                    <span class="label-icon">💵</span>
+                                    পরিশোধের পরিমাণ (৳)
+                                </label>
+                                <input type="number" id="initialPaidAmount" placeholder="0.00" min="0" step="0.01">
+                                <span class="input-hint">কত টাকা ইতিমধ্যে ফেরত দিয়েছেন</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="initialPaidDate">
+                                    <span class="label-icon">📆</span>
+                                    ফেরত দেওয়ার তারিখ
+                                </label>
+                                <input type="date" id="initialPaidDate">
+                                <span class="input-hint">কবে টাকাটা ফেরত দিয়েছেন</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="initialPaidNote">
+                                    <span class="label-icon">🗒️</span>
+                                    নোট (ঐচ্ছিক)
+                                </label>
+                                <input type="text" id="initialPaidNote" placeholder="যেমন: ক্যাশ, বিকাশ...">
+                                <span class="input-hint">কিভাবে বা কি বাবদ ফেরত দিলেন</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn-add" id="addEntryBtn">
+                            <span class="btn-icon">➕</span>
+                            এন্ট্রি যোগ করুন
+                        </button>
+                        <button type="button" class="btn-clear" id="clearFormBtn">
+                            <span class="btn-icon">🔄</span>
+                            ফর্ম ক্লিয়ার
+                        </button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Data Table -->
+            <section class="table-section">
+                <div class="section-header">
+                    <h2>
+                        <span class="section-icon">📊</span>
+                        ধার ও পরিশোধের তালিকা
+                    </h2>
+                    <div class="table-actions">
+                        <div class="search-box">
+                            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+                            </svg>
+                            <input type="text" id="searchInput" placeholder="সার্চ করুন...">
+                        </div>
+                        <select id="statusFilter" class="status-filter" title="স্ট্যাটাস ফিল্টার">
+                            <option value="all">সব এন্ট্রি</option>
+                            <option value="due">বাকি আছে</option>
+                            <option value="partial">আংশিক পরিশোধ</option>
+                            <option value="paid">সম্পূর্ণ পরিশোধিত</option>
+                        </select>
+                        <button class="btn-export" id="exportBtn" title="PDF Export">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10,9 9,9 8,9"/>
+                            </svg>
+                            Export PDF
+                        </button>
+                        <button class="btn-danger" id="deleteAllBtn" title="সব ডিলিট">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <polyline points="3,6 5,6 21,6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                            </svg>
+                            সব ডিলিট
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-wrapper">
+                    <table class="data-table" id="loanTable">
+                        <thead>
+                            <tr>
+                                <th class="th-sl">#</th>
+                                <th class="th-date sortable" data-sort="entryDate">
+                                    এন্ট্রি ডেট
+                                    <span class="sort-arrow">↕</span>
+                                </th>
+                                <th class="th-date sortable" data-sort="loanDate">
+                                    ধারের তারিখ
+                                    <span class="sort-arrow">↕</span>
+                                </th>
+                                <th class="th-reason">কারণ / Reason</th>
+                                <th class="th-amount sortable" data-sort="amount">
+                                    ধার (৳)
+                                    <span class="sort-arrow">↕</span>
+                                </th>
+                                <th class="th-paid sortable" data-sort="paidAmount">
+                                    পরিশোধ ও তারিখ
+                                    <span class="sort-arrow">↕</span>
+                                </th>
+                                <th class="th-remaining sortable" data-sort="remaining">
+                                    বাকি (৳)
+                                    <span class="sort-arrow">↕</span>
+                                </th>
+                                <th class="th-actions">অ্যাকশন</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableBody">
+                            <!-- Dynamic rows will be inserted here -->
+                        </tbody>
+                        <tfoot>
+                            <tr class="total-row">
+                                <td colspan="4" class="total-label">
+                                    <span class="total-icon">🧮</span>
+                                    সর্বমোট (Grand Total)
+                                </td>
+                                <td class="total-amount total-loan" id="grandTotal">৳0.00</td>
+                                <td class="total-amount total-paid" id="grandTotalPaid">৳0.00</td>
+                                <td class="total-amount total-remaining" id="grandTotalRemaining">৳0.00</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+
+                    <!-- Empty State -->
+                    <div class="empty-state" id="emptyState">
+                        <div class="empty-icon">📋</div>
+                        <h3>কোনো এন্ট্রি নেই</h3>
+                        <p>উপরের ফর্ম থেকে নতুন ধারের এন্ট্রি যোগ করুন</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>☁️ Google Sheets এ সিংক করলে ডাটা চিরকাল সেভ থাকবে — উপরে "সেটআপ" বাটনে ক্লিক করুন</p>
+        </footer>
+    </div>
+
+    <!-- Repayment Modal -->
+    <div class="modal-overlay" id="repayModal">
+        <div class="modal modal-repay">
+            <div class="modal-header">
+                <h3>💳 পরিশোধ করুন (Repayment)</h3>
+                <button class="modal-close" id="repayModalClose">&times;</button>
+            </div>
+
+            <div class="repay-summary" id="repaySummary">
+                <div class="repay-summary-top">
+                    <span class="repay-reason" id="repaySummaryReason">-</span>
+                    <span class="repay-loan-date" id="repaySummaryDate">-</span>
+                </div>
+                <div class="repay-summary-grid">
+                    <div class="repay-stat">
+                        <span class="repay-stat-label">মোট ধার</span>
+                        <span class="repay-stat-val val-loan" id="repayLoanTotal">৳0.00</span>
+                    </div>
+                    <div class="repay-stat">
+                        <span class="repay-stat-label">পরিশোধিত</span>
+                        <span class="repay-stat-val val-paid" id="repayAlreadyPaid">৳0.00</span>
+                    </div>
+                    <div class="repay-stat">
+                        <span class="repay-stat-label">বাকি আছে</span>
+                        <span class="repay-stat-val val-rem" id="repayRemaining">৳0.00</span>
+                    </div>
+                </div>
+            </div>
+
+            <div id="repayPaidBadge" class="repay-paid-banner hidden">
+                ✅ এই ধারের পুরো টাকা পরিশোধ হয়ে গেছে!
+            </div>
+
+            <form id="repayForm" class="entry-form modal-form">
+                <input type="hidden" id="repayEntryId">
+                <div class="form-grid repay-form-grid">
+                    <div class="form-group">
+                        <label for="repayDate">
+                            <span class="label-icon">📆</span>
+                            ফেরত দেওয়ার তারিখ
+                        </label>
+                        <input type="date" id="repayDate" required>
+                    </div>
+                    <div class="form-group">
+                        <div class="label-row-between">
+                            <label for="repayAmount">
+                                <span class="label-icon">💸</span>
+                                পরিশোধের পরিমাণ (৳)
+                            </label>
+                            <button type="button" class="btn-fill-rem" id="fillRemainingBtn">পুরো বাকি দিন</button>
+                        </div>
+                        <input type="number" id="repayAmount" placeholder="0.00" min="0.01" step="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="repayNote">
+                            <span class="label-icon">🗒️</span>
+                            নোট / মাধ্যম (ঐচ্ছিক)
+                        </label>
+                        <input type="text" id="repayNote" placeholder="যেমন: ক্যাশ, বিকাশ, নগদ...">
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn-add btn-repay-submit">
+                        <span class="btn-icon">💾</span>
+                        পরিশোধ সেভ করুন
+                    </button>
+                    <button type="button" class="btn-clear" id="cancelRepayBtn">
+                        <span class="btn-icon">❌</span>
+                        বন্ধ করুন
+                    </button>
+                </div>
+            </form>
+
+            <div class="repay-history-section">
+                <h4 class="repay-history-title">📜 পরিশোধের ইতিহাস</h4>
+                <div class="repay-history-list" id="repayHistoryList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Modal -->
+    <div class="modal-overlay" id="editModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>✏️ এন্ট্রি এডিট করুন</h3>
+                <button class="modal-close" id="modalClose">&times;</button>
+            </div>
+            <form id="editForm" class="entry-form modal-form">
+                <input type="hidden" id="editId">
+                <div class="form-grid modal-grid">
+                    <div class="form-group">
+                        <label for="editLoanDate">
+                            <span class="label-icon">🗓️</span>
+                            ধার নেওয়ার তারিখ
+                        </label>
+                        <input type="date" id="editLoanDate" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editReason">
+                            <span class="label-icon">📝</span>
+                            কারণ / Reason
+                        </label>
+                        <input type="text" id="editReason" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editAmount">
+                            <span class="label-icon">💰</span>
+                            মোট ধারের পরিমাণ (৳)
+                        </label>
+                        <input type="number" id="editAmount" min="0" step="0.01" required>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn-add">
+                        <span class="btn-icon">💾</span>
+                        আপডেট করুন
+                    </button>
+                    <button type="button" class="btn-clear" id="cancelEditBtn">
+                        <span class="btn-icon">❌</span>
+                        বাতিল
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Setup Modal -->
+    <div class="modal-overlay" id="setupModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>⚙️ Google Sheets সেটআপ</h3>
+                <button class="modal-close" id="setupModalClose">&times;</button>
+            </div>
+            <div class="setup-content">
+                <div class="setup-steps">
+                    <div class="setup-step">
+                        <span class="step-num">1</span>
+                        <div class="step-text">
+                            <a href="https://sheets.new" target="_blank" class="step-link">sheets.new</a> এ গিয়ে Google Sheet খুলুন (পুরানো Sheet থাকলে সেটাই ব্যবহার করুন — আগের সব ডাটা থাকবে)
+                        </div>
+                    </div>
+                    <div class="setup-step">
+                        <span class="step-num">2</span>
+                        <div class="step-text">
+                            <strong>Extensions → Apps Script</strong> এ যান
+                        </div>
+                    </div>
+                    <div class="setup-step">
+                        <span class="step-num">3</span>
+                        <div class="step-text">
+                            নতুন <code>google-apps-script.js</code> কোড পেস্ট করুন
+                            <button class="btn-copy-script" id="copyScriptBtn">📋 স্ক্রিপ্ট কপি করুন</button>
+                        </div>
+                    </div>
+                    <div class="setup-step">
+                        <span class="step-num">4</span>
+                        <div class="step-text">
+                            <strong>Deploy → New Deployment → Web App</strong> করুন<br>
+                            <span class="step-hint">Execute as: Me, Who has access: Anyone</span>
+                        </div>
+                    </div>
+                    <div class="setup-step">
+                        <span class="step-num">5</span>
+                        <div class="step-text">নিচে Web App URL পেস্ট করুন</div>
+                    </div>
+                </div>
+                <form id="setupForm" class="entry-form">
+                    <div class="form-group">
+                        <label for="apiUrl">
+                            <span class="label-icon">🔗</span>
+                            Google Apps Script Web App URL
+                        </label>
+                        <input type="url" id="apiUrl" placeholder="https://script.google.com/macros/s/...../exec" required>
+                        <span class="input-hint">Deploy করার পর যে URL পাবেন সেটা এখানে পেস্ট করুন</span>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn-add">
+                            <span class="btn-icon">🔗</span>
+                            সংযুক্ত করুন
+                        </button>
+                        <button type="button" class="btn-clear" id="disconnectBtn">
+                            <span class="btn-icon">🔌</span>
+                            সংযোগ বিচ্ছিন্ন
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>
