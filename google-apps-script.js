@@ -1,10 +1,3 @@
-// =============================================
-// Google Apps Script — ধার খাতা (Loan Tracker)
-// =============================================
-// এই কোডটি Google Apps Script Editor এ পেস্ট করুন।
-// এটি আপনার Google Sheet কে একটি API হিসেবে কাজ করাবে।
-// পুরানো LoanData শীটের সব ডাটা অক্ষত রেখে পরিশোধের কলাম ও RepaymentHistory ট্যাব যুক্ত করে।
-
 const SHEET_NAME = 'LoanData';
 const HISTORY_SHEET_NAME = 'RepaymentHistory';
 
@@ -32,6 +25,157 @@ const HISTORY_HEADERS = [
   'Note'
 ];
 
+// =============================================
+// Authentication Helpers (PropertiesService)
+// =============================================
+function hashPassword(password, salt) {
+  const raw = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    String(salt) + ':' + String(password),
+    Utilities.Charset.UTF_8
+  );
+  return raw.map(b => ('0' + (b & 0xFF).toString(16)).slice(-2)).join('');
+}
+
+function isAuthConfigured() {
+  const props = PropertiesService.getScriptProperties();
+  return Boolean(props.getProperty('AUTH_USER') && props.getProperty('AUTH_PASS_HASH'));
+}
+
+function getStoredTokens() {
+  const props = PropertiesService.getScriptProperties();
+  const raw = props.getProperty('AUTH_TOKENS');
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveStoredTokens(tokens) {
+  const props = PropertiesService.getScriptProperties();
+  // Keep latest 10 active device tokens
+  const trimmed = tokens.slice(-10);
+  props.setProperty('AUTH_TOKENS', JSON.stringify(trimmed));
+}
+
+function issueToken() {
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  const tokens = getStoredTokens();
+  tokens.push(token);
+  saveStoredTokens(tokens);
+  return token;
+}
+
+function isValidToken(token) {
+  if (!token) return false;
+  if (!isAuthConfigured()) return false;
+  const tokens = getStoredTokens();
+  return tokens.indexOf(String(token)) !== -1;
+}
+
+// Run this function manually from Apps Script Editor if you ever forget your password!
+// এটি চালালে শুধু লগইন পাসওয়ার্ড রিসেট হবে — আপনার কোনো ধারের ডাটা ডিলিট হবে না।
+function resetAuthFromEditor() {
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty('AUTH_USER');
+  props.deleteProperty('AUTH_SALT');
+  props.deleteProperty('AUTH_PASS_HASH');
+  props.deleteProperty('AUTH_TOKENS');
+}
+
+function handleSetupAuth(body) {
+  if (isAuthConfigured()) {
+    return sendJSON({ success: false, error: 'অ্যাকাউন্ট ইতিমধ্যে সেটআপ করা আছে! লগইন করুন।' });
+  }
+
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+
+  if (username.length < 3) {
+    return sendJSON({ success: false, error: 'ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে!' });
+  }
+  if (password.length < 4) {
+    return sendJSON({ success: false, error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে!' });
+  }
+
+  const salt = Utilities.getUuid();
+  const passHash = hashPassword(password, salt);
+
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('AUTH_USER', username);
+  props.setProperty('AUTH_SALT', salt);
+  props.setProperty('AUTH_PASS_HASH', passHash);
+
+  const token = issueToken();
+  return sendJSON({ success: true, token: token, username: username });
+}
+
+function handleLogin(body) {
+  if (!isAuthConfigured()) {
+    return sendJSON({ success: false, code: 'SETUP_REQUIRED', error: 'প্রথমে অ্যাকাউন্ট তৈরি করুন।' });
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const storedUser = String(props.getProperty('AUTH_USER') || '').trim().toLowerCase();
+  const storedSalt = String(props.getProperty('AUTH_SALT') || '');
+  const storedHash = String(props.getProperty('AUTH_PASS_HASH') || '');
+
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+
+  if (!username || !password) {
+    return sendJSON({ success: false, error: 'ইউজারনেম এবং পাসওয়ার্ড দিন!' });
+  }
+
+  const inputHash = hashPassword(password, storedSalt);
+  if (username !== storedUser || inputHash !== storedHash) {
+    return sendJSON({ success: false, error: 'ইউজারনেম বা পাসওয়ার্ড ভুল হয়েছে!' });
+  }
+
+  const token = issueToken();
+  return sendJSON({ success: true, token: token, username: storedUser });
+}
+
+function handleLogout(body) {
+  const token = String(body.token || '');
+  if (token) {
+    const tokens = getStoredTokens().filter(t => t !== token);
+    saveStoredTokens(tokens);
+  }
+  return sendJSON({ success: true });
+}
+
+function handleChangePassword(body) {
+  if (!isValidToken(body.token)) {
+    return sendJSON({ success: false, code: 'AUTH_REQUIRED', error: 'লগইন মেয়াদ শেষ হয়েছে, আবার লগইন করুন।' });
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const storedSalt = String(props.getProperty('AUTH_SALT') || '');
+  const storedHash = String(props.getProperty('AUTH_PASS_HASH') || '');
+  const oldPassword = String(body.oldPassword || '');
+  const newPassword = String(body.newPassword || '');
+
+  if (hashPassword(oldPassword, storedSalt) !== storedHash) {
+    return sendJSON({ success: false, error: 'পুরানো পাসওয়ার্ড সঠিক নয়!' });
+  }
+  if (newPassword.length < 4) {
+    return sendJSON({ success: false, error: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে!' });
+  }
+
+  const newSalt = Utilities.getUuid();
+  const newHash = hashPassword(newPassword, newSalt);
+  props.setProperty('AUTH_SALT', newSalt);
+  props.setProperty('AUTH_PASS_HASH', newHash);
+  props.setProperty('AUTH_TOKENS', JSON.stringify([]));
+
+  const newToken = issueToken();
+  return sendJSON({ success: true, token: newToken, message: 'পাসওয়ার্ড পরিবর্তন হয়েছে!' });
+}
+
 // ---- Setup: LoanData Sheet Headers (Backward-Compatible) ----
 function setupSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -50,7 +194,6 @@ function setupSheet() {
     sheet.setFrozenRows(1);
     setColumnWidths(sheet);
   } else if (lastCol < HEADERS.length) {
-    // Preserve all existing LoanData rows and only add missing headers on row 1
     const startCol = lastCol + 1;
     const missingHeaders = HEADERS.slice(lastCol);
     const headerRange = sheet.getRange(1, startCol, 1, missingHeaders.length);
@@ -96,16 +239,16 @@ function styleHeaderRange(range, bg) {
 }
 
 function setColumnWidths(sheet) {
-  sheet.setColumnWidth(1, 170); // ID
-  sheet.setColumnWidth(2, 190); // Entry Date
-  sheet.setColumnWidth(3, 125); // Loan Date
-  sheet.setColumnWidth(4, 240); // Reason
-  sheet.setColumnWidth(5, 120); // Amount
-  sheet.setColumnWidth(6, 120); // Paid Amount
-  sheet.setColumnWidth(7, 120); // Remaining
-  sheet.setColumnWidth(8, 125); // Last Paid Date
-  sheet.setColumnWidth(9, 320); // Repayment History (human-readable)
-  sheet.setColumnWidth(10, 260); // Repayments JSON
+  sheet.setColumnWidth(1, 170);
+  sheet.setColumnWidth(2, 190);
+  sheet.setColumnWidth(3, 125);
+  sheet.setColumnWidth(4, 240);
+  sheet.setColumnWidth(5, 120);
+  sheet.setColumnWidth(6, 120);
+  sheet.setColumnWidth(7, 120);
+  sheet.setColumnWidth(8, 125);
+  sheet.setColumnWidth(9, 320);
+  sheet.setColumnWidth(10, 260);
 }
 
 // ---- Date formatting helper for Google Sheets Date objects ----
@@ -245,14 +388,44 @@ function rebuildHistorySheet(entries) {
   }
 }
 
-// ---- Handle GET requests (Read all entries) ----
+// ---- Handle GET requests ----
 function doGet(e) {
   try {
+    const params = (e && e.parameter) ? e.parameter : {};
+
+    // Public status check returns NO data, only whether auth account has been configured
+    if (params.action === 'status') {
+      return sendJSON({
+        success: true,
+        schemaVersion: 3,
+        authSupported: true,
+        configured: isAuthConfigured()
+      });
+    }
+
+    if (!isAuthConfigured()) {
+      return sendJSON({
+        success: false,
+        code: 'SETUP_REQUIRED',
+        configured: false,
+        error: 'প্রথমে অ্যাকাউন্ট তৈরি করুন।'
+      });
+    }
+
+    if (!isValidToken(params.token)) {
+      return sendJSON({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        configured: true,
+        error: 'লগইন প্রয়োজন।'
+      });
+    }
+
     const sheet = setupSheet();
     const lastRow = sheet.getLastRow();
 
     if (lastRow <= 1) {
-      return sendJSON({ success: true, schemaVersion: 2, data: [] });
+      return sendJSON({ success: true, schemaVersion: 3, authSupported: true, data: [] });
     }
 
     const data = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
@@ -261,7 +434,6 @@ function doGet(e) {
       .map(row => {
         const amount = Number(row[4]) || 0;
         let repayments = [];
-        // Read JSON from Col 10 (index 9), fallback to Col 9 (index 8) if migrated from earlier 9-col format
         const jsonCandidate = row[9] || (row[8] && String(row[8]).trim().startsWith('[') ? row[8] : '');
         if (jsonCandidate) {
           try {
@@ -289,17 +461,31 @@ function doGet(e) {
         };
       });
 
-    return sendJSON({ success: true, schemaVersion: 2, data: entries });
+    return sendJSON({ success: true, schemaVersion: 3, authSupported: true, data: entries });
   } catch (error) {
     return sendJSON({ success: false, error: error.message });
   }
 }
 
-// ---- Handle POST requests (Add / Edit / Delete / DeleteAll / Sync) ----
+// ---- Handle POST requests ----
 function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     const action = body.action;
+
+    // Auth endpoints (public)
+    if (action === 'setupAuth') return handleSetupAuth(body);
+    if (action === 'login') return handleLogin(body);
+    if (action === 'logout') return handleLogout(body);
+    if (action === 'changePassword') return handleChangePassword(body);
+
+    // Data endpoints require valid auth token
+    if (!isAuthConfigured()) {
+      return sendJSON({ success: false, code: 'SETUP_REQUIRED', error: 'প্রথমে অ্যাকাউন্ট তৈরি করুন।' });
+    }
+    if (!isValidToken(body.token)) {
+      return sendJSON({ success: false, code: 'AUTH_REQUIRED', error: 'লগইন মেয়াদ শেষ হয়েছে, আবার লগইন করুন।' });
+    }
 
     switch (action) {
       case 'add':
@@ -320,7 +506,6 @@ function doPost(e) {
   }
 }
 
-// ---- Add Entry ----
 function handleAdd(body) {
   const sheet = setupSheet();
   const row = entryToRow(body.entry);
@@ -336,13 +521,11 @@ function handleAdd(body) {
   return sendJSON({ success: true, message: 'Entry added' });
 }
 
-// ---- Edit / Upsert Entry (also used for repayments) ----
 function handleEdit(body) {
   const sheet = setupSheet();
   const entry = body.entry;
   const rowIndex = findRowById(sheet, entry.id);
 
-  // Upsert: if entry wasn't in sheet yet (e.g. added offline), insert it instead of failing
   if (rowIndex === -1) {
     return handleAdd(body);
   }
@@ -358,7 +541,6 @@ function handleEdit(body) {
   return sendJSON({ success: true, message: 'Entry updated' });
 }
 
-// ---- Delete Entry ----
 function handleDelete(body) {
   const sheet = setupSheet();
   const rowIndex = findRowById(sheet, body.id);
@@ -372,7 +554,6 @@ function handleDelete(body) {
   return sendJSON({ success: true, message: 'Entry deleted' });
 }
 
-// ---- Delete All Entries ----
 function handleDeleteAll() {
   const sheet = setupSheet();
   const lastRow = sheet.getLastRow();
@@ -385,7 +566,6 @@ function handleDeleteAll() {
   return sendJSON({ success: true, message: 'All entries deleted' });
 }
 
-// ---- Full Sync (Replace all data) ----
 function handleSync(body) {
   const sheet = setupSheet();
   const entries = body.entries;
@@ -407,7 +587,6 @@ function handleSync(body) {
   return sendJSON({ success: true, message: 'Sync complete', count: entries ? entries.length : 0 });
 }
 
-// ---- Helper: Find row by ID ----
 function findRowById(sheet, id) {
   const lastRow = sheet.getLastRow();
   if (lastRow <= 1) return -1;
@@ -421,7 +600,6 @@ function findRowById(sheet, id) {
   return -1;
 }
 
-// ---- Helper: Send JSON Response ----
 function sendJSON(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))

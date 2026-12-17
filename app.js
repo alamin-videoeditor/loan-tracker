@@ -7,8 +7,13 @@
     'use strict';
 
     // ---- Config ----
+    // একবার এখানে আপনার Google Apps Script Web App URL বসিয়ে GitHub-এ push করলে
+    // আর কোনো নতুন ডিভাইসে URL বসাতে হবে না — সরাসরি ইউজারনেম ও পাসওয়ার্ড দিয়ে লগইন করা যাবে!
+    const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbwNZwe_Wl1kDG3W3Zu9FOYU7v_6RLzimgMmWjoDwpCsS0SM7wbAY9JlGDGiHJbTStR1LA/exec';
     const STORAGE_KEY = 'caccu_loan_entries';
     const API_URL_KEY = 'loan_tracker_api_url';
+    const AUTH_TOKEN_KEY = 'loan_tracker_auth_token';
+    const AUTH_USER_KEY = 'loan_tracker_auth_user';
 
     // ---- State ----
     let entries = [];
@@ -16,6 +21,7 @@
     let searchTerm = '';
     let statusFilterVal = 'all';
     let isSyncing = false;
+    let authMode = 'login'; // 'login' | 'setup'
 
     // ---- DOM Elements ----
     const entryForm = document.getElementById('entryForm');
@@ -75,7 +81,33 @@
     const toastContainer = document.getElementById('toastContainer');
     const sortableHeaders = document.querySelectorAll('.sortable');
 
-    // Sync elements
+    // Sync & Auth elements
+    const appContainer = document.getElementById('appContainer');
+    const authScreen = document.getElementById('authScreen');
+    const authTitle = document.getElementById('authTitle');
+    const authSubtitle = document.getElementById('authSubtitle');
+    const authErrorMsg = document.getElementById('authErrorMsg');
+    const authForm = document.getElementById('authForm');
+    const authUsername = document.getElementById('authUsername');
+    const authPassword = document.getElementById('authPassword');
+    const toggleAuthPass = document.getElementById('toggleAuthPass');
+    const authConfirmGroup = document.getElementById('authConfirmGroup');
+    const authConfirmPassword = document.getElementById('authConfirmPassword');
+    const authSubmitBtn = document.getElementById('authSubmitBtn');
+    const authOpenSetupBtn = document.getElementById('authOpenSetupBtn');
+
+    const authUserBadge = document.getElementById('authUserBadge');
+    const authUserLabel = document.getElementById('authUserLabel');
+    const changePassBtn = document.getElementById('changePassBtn');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const changePassModal = document.getElementById('changePassModal');
+    const changePassClose = document.getElementById('changePassClose');
+    const cancelChangePassBtn = document.getElementById('cancelChangePassBtn');
+    const changePassForm = document.getElementById('changePassForm');
+    const oldPasswordInput = document.getElementById('oldPassword');
+    const newPasswordInput = document.getElementById('newPassword');
+    const confirmNewPasswordInput = document.getElementById('confirmNewPassword');
+
     const syncDot = document.getElementById('syncDot');
     const syncStatusText = document.getElementById('syncStatusText');
     const syncNowBtn = document.getElementById('syncNowBtn');
@@ -84,21 +116,33 @@
     const setupModalClose = document.getElementById('setupModalClose');
     const setupForm = document.getElementById('setupForm');
     const apiUrlInput = document.getElementById('apiUrl');
+    const copyShareLinkBtn = document.getElementById('copyShareLinkBtn');
     const disconnectBtn = document.getElementById('disconnectBtn');
     const copyScriptBtn = document.getElementById('copyScriptBtn');
 
     // ---- Initialize ----
     function init() {
-        loadEntries();
+        captureApiFromQuery();
         setAutoDate();
         setDefaultDates();
-        renderTable();
-        updateStats();
         updateSyncUI();
+        updateAuthBar();
         bindEvents();
 
-        if (getApiUrl()) {
-            syncFromSheet();
+        const apiUrl = getApiUrl();
+        if (apiUrl && !getAuthToken()) {
+            // Lock UI immediately before loading or rendering any data
+            showAuthScreen('login');
+            checkAuthAndBoot();
+            return;
+        }
+
+        loadEntries();
+        renderTable();
+        updateStats();
+
+        if (apiUrl) {
+            checkAuthAndBoot();
         }
     }
 
@@ -186,8 +230,21 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
     }
 
+    function captureApiFromQuery() {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const apiParam = params.get('api');
+            if (apiParam && apiParam.startsWith('https://script.google.com/')) {
+                setApiUrl(apiParam.trim());
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
+        } catch (e) {
+            // ignore URL parse error
+        }
+    }
+
     function getApiUrl() {
-        return localStorage.getItem(API_URL_KEY) || '';
+        return localStorage.getItem(API_URL_KEY) || DEFAULT_API_URL || '';
     }
 
     function setApiUrl(url) {
@@ -196,6 +253,242 @@
 
     function clearApiUrl() {
         localStorage.removeItem(API_URL_KEY);
+    }
+
+    function getAuthToken() {
+        return localStorage.getItem(AUTH_TOKEN_KEY) || '';
+    }
+
+    function setAuthSession(token, username) {
+        localStorage.setItem(AUTH_TOKEN_KEY, token);
+        if (username) localStorage.setItem(AUTH_USER_KEY, username);
+        updateAuthBar();
+    }
+
+    function clearAuthSession() {
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        localStorage.removeItem(AUTH_USER_KEY);
+        updateAuthBar();
+    }
+
+    function getAuthUser() {
+        return localStorage.getItem(AUTH_USER_KEY) || '';
+    }
+
+    function updateAuthBar() {
+        const token = getAuthToken();
+        const user = getAuthUser();
+        const hasSession = Boolean(token);
+        authUserBadge.classList.toggle('hidden', !hasSession || !user);
+        authUserLabel.textContent = user;
+        logoutBtn.classList.toggle('hidden', !hasSession);
+        changePassBtn.classList.toggle('hidden', !hasSession);
+    }
+
+    // ===========================
+    // Auth Screen & Session Control
+    // ===========================
+    function showAuthScreen(mode = 'login', errorText = '') {
+        authMode = mode;
+        appContainer.classList.add('hidden');
+        authScreen.classList.remove('hidden');
+
+        if (mode === 'setup') {
+            authTitle.textContent = '✨ প্রথমবার অ্যাকাউন্ট সেটআপ';
+            authSubtitle.textContent = 'আপনার পছন্দের ইউজারনেম ও পাসওয়ার্ড সেট করুন — এটি দিয়েই সব ডিভাইসে লগইন করবেন';
+            authConfirmGroup.classList.remove('hidden');
+            authConfirmPassword.required = true;
+            authSubmitBtn.innerHTML = '<span class="btn-icon">✅</span> অ্যাকাউন্ট তৈরি ও লগইন করুন';
+        } else {
+            authTitle.textContent = '🔐 ধার খাতা — লগইন';
+            authSubtitle.textContent = 'আপনার হিসাব দেখতে ইউজারনেম ও পাসওয়ার্ড দিন';
+            authConfirmGroup.classList.add('hidden');
+            authConfirmPassword.required = false;
+            authSubmitBtn.innerHTML = '<span class="btn-icon">🔓</span> লগইন করুন';
+        }
+
+        if (errorText) {
+            authErrorMsg.textContent = errorText;
+            authErrorMsg.classList.remove('hidden');
+        } else {
+            authErrorMsg.classList.add('hidden');
+        }
+
+        authUsername.focus();
+    }
+
+    function hideAuthScreen() {
+        authScreen.classList.add('hidden');
+        appContainer.classList.remove('hidden');
+        authErrorMsg.classList.add('hidden');
+    }
+
+    async function checkAuthAndBoot() {
+        const url = getApiUrl();
+        if (!url) return;
+
+        // If already logged in locally with a token, boot straight into syncFromSheet
+        if (getAuthToken()) {
+            hideAuthScreen();
+            await syncFromSheet();
+            return;
+        }
+
+        // No token yet -> check server status to see if account is configured or needs first-time setup
+        try {
+            const status = await fetchStatus(url);
+            if (status && status.authSupported) {
+                showAuthScreen(status.configured ? 'login' : 'setup');
+            } else {
+                // Legacy Apps Script without auth: keep working smoothly and inform user
+                hideAuthScreen();
+                await syncFromSheet();
+            }
+        } catch (err) {
+            showAuthScreen('login', 'Google Sheets-এর সাথে সংযোগ হচ্ছে না। ইন্টারনেট বা Setup URL চেক করুন।');
+        }
+    }
+
+    async function fetchStatus(url) {
+        const sep = url.includes('?') ? '&' : '?';
+        const response = await fetch(`${url}${sep}action=status`);
+        return await response.json();
+    }
+
+    async function handleAuthSubmit(e) {
+        e.preventDefault();
+        const url = getApiUrl();
+        if (!url) {
+            showAuthScreen(authMode, 'আগে নিচে থেকে Google Sheet URL সেটআপ করুন!');
+            return;
+        }
+
+        const username = authUsername.value.trim();
+        const password = authPassword.value;
+
+        if (!username || !password) {
+            showAuthScreen(authMode, 'ইউজারনেম এবং পাসওয়ার্ড দিন!');
+            return;
+        }
+
+        if (authMode === 'setup') {
+            if (username.length < 3) {
+                showAuthScreen('setup', 'ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে!');
+                return;
+            }
+            if (password.length < 4) {
+                showAuthScreen('setup', 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে!');
+                return;
+            }
+            if (password !== authConfirmPassword.value) {
+                showAuthScreen('setup', 'দুটো পাসওয়ার্ড মিলছে না!');
+                return;
+            }
+        }
+
+        authSubmitBtn.disabled = true;
+        const prevBtnHtml = authSubmitBtn.innerHTML;
+        authSubmitBtn.textContent = '⏳ যাচাই হচ্ছে...';
+
+        try {
+            const action = authMode === 'setup' ? 'setupAuth' : 'login';
+            const res = await apiRequest('POST', { action, username, password }, true);
+            if (res && res.success && res.token) {
+                setAuthSession(res.token, res.username || username);
+                authForm.reset();
+                hideAuthScreen();
+                showToast(authMode === 'setup' ? '✅ অ্যাকাউন্ট তৈরি ও লগইন সফল!' : '✅ লগইন সফল!', 'success');
+
+                if (entries.length > 0 && authMode === 'setup') {
+                    const uploadOld = confirm(`এই ব্রাউজারে ${entries.length}টি লোকাল এন্ট্রি আছে। Google Sheet-এ আপলোড করতে চান?\n(আগে থেকেই Google Sheet-এ পুরানো ডাটা থাকলে Cancel দিন — তাহলে Sheet থেকে লোড হবে)`);
+                    if (uploadOld) {
+                        await fullSyncToSheet();
+                    } else {
+                        await syncFromSheet();
+                    }
+                } else {
+                    await syncFromSheet();
+                }
+            } else {
+                const msg = res?.error || 'লগইন ব্যর্থ হয়েছে!';
+                const nextMode = res?.code === 'SETUP_REQUIRED' ? 'setup' : authMode;
+                showAuthScreen(nextMode, msg);
+            }
+        } catch (err) {
+            showAuthScreen(authMode, 'সার্ভারে সংযোগ করা যাচ্ছে না! ইন্টারনেট চেক করুন।');
+        } finally {
+            authSubmitBtn.disabled = false;
+            authSubmitBtn.innerHTML = prevBtnHtml;
+        }
+    }
+
+    async function handleLogout() {
+        if (!confirm('লগআউট করতে চান? আপনার সব ডাটা Google Sheets-এ নিরাপদ আছে।')) return;
+
+        const token = getAuthToken();
+        if (token && getApiUrl()) {
+            try {
+                await apiRequest('POST', { action: 'logout', token }, true);
+            } catch (e) {
+                // ignore network error on logout
+            }
+        }
+
+        clearAuthSession();
+        entries = [];
+        localStorage.removeItem(STORAGE_KEY);
+        renderTable();
+        updateStats();
+        showAuthScreen('login');
+        showToast('লগআউট হয়েছে 🔒', 'info');
+    }
+
+    function openChangePassModal() {
+        changePassModal.classList.add('active');
+        oldPasswordInput.focus();
+    }
+
+    function closeChangePassModal() {
+        changePassModal.classList.remove('active');
+        changePassForm.reset();
+    }
+
+    async function handleChangePassword(e) {
+        e.preventDefault();
+        const oldPassword = oldPasswordInput.value;
+        const newPassword = newPasswordInput.value;
+        const confirmNew = confirmNewPasswordInput.value;
+
+        if (newPassword.length < 4) {
+            showToast('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে!', 'error');
+            return;
+        }
+        if (newPassword !== confirmNew) {
+            showToast('নতুন দুটো পাসওয়ার্ড মিলছে না!', 'error');
+            return;
+        }
+
+        try {
+            const res = await apiRequest('POST', {
+                action: 'changePassword',
+                oldPassword,
+                newPassword
+            });
+
+            if (res && res.success) {
+                if (res.token) setAuthSession(res.token, getAuthUser());
+                closeChangePassModal();
+                showToast('✅ পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!', 'success');
+            } else if (res && res.code === 'AUTH_REQUIRED') {
+                closeChangePassModal();
+                clearAuthSession();
+                showAuthScreen('login', res.error);
+            } else {
+                showToast(res?.error || 'পাসওয়ার্ড পরিবর্তন ব্যর্থ!', 'error');
+            }
+        } catch (err) {
+            showToast('সংযোগ ত্রুটি! আবার চেষ্টা করুন।', 'error');
+        }
     }
 
     // ===========================
@@ -218,19 +511,28 @@
         }
     }
 
-    async function apiRequest(method, body) {
+    async function apiRequest(method, body, skipToken = false) {
         const url = getApiUrl();
         if (!url) return null;
 
+        const token = getAuthToken();
+
         try {
             if (method === 'GET') {
-                const response = await fetch(url);
+                const sep = url.includes('?') ? '&' : '?';
+                const target = (!skipToken && token)
+                    ? `${url}${sep}token=${encodeURIComponent(token)}`
+                    : url;
+                const response = await fetch(target);
                 return await response.json();
             } else {
+                const payload = (!skipToken && token && !body.token)
+                    ? { ...body, token }
+                    : body;
                 const response = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'text/plain' },
-                    body: JSON.stringify(body)
+                    body: JSON.stringify(payload)
                 });
                 return await response.json();
             }
@@ -238,6 +540,20 @@
             console.error('API Error:', error);
             throw error;
         }
+    }
+
+    function handleAuthFailureResult(result) {
+        if (!result) return false;
+        if (result.code === 'AUTH_REQUIRED' || result.code === 'SETUP_REQUIRED') {
+            clearAuthSession();
+            entries = [];
+            localStorage.removeItem(STORAGE_KEY);
+            renderTable();
+            updateStats();
+            showAuthScreen(result.code === 'SETUP_REQUIRED' ? 'setup' : 'login', result.error || 'দয়া করে আবার লগইন করুন।');
+            return true;
+        }
+        return false;
     }
 
     // ---- Sync FROM Google Sheet (pull) ----
@@ -250,10 +566,15 @@
 
         try {
             const result = await apiRequest('GET');
+            if (handleAuthFailureResult(result)) {
+                isSyncing = false;
+                return;
+            }
+
             if (result && result.success) {
                 const serverEntries = Array.isArray(result.data) ? result.data : [];
 
-                if (result.schemaVersion === 2) {
+                if (result.schemaVersion >= 2) {
                     entries = serverEntries.map(normalizeEntry);
                 } else {
                     // Old Apps Script still deployed: preserve any local repayments for matching IDs
@@ -269,14 +590,14 @@
                         }
                         return normalizeEntry(raw);
                     });
-                    showToast('পুরানো ডাটা লোড হয়েছে! পরিশোধ সিংক করতে সেটআপ থেকে নতুন স্ক্রিপ্ট Deploy করুন।', 'info');
+                    showToast('পুরানো ডাটা লোড হয়েছে! লগইন ও পরিশোধ সিংক করতে নতুন স্ক্রিপ্ট Deploy করুন।', 'info');
                 }
 
                 saveEntries();
                 renderTable();
                 updateStats();
                 setSyncStatus('connected', `✅ সিংক সম্পন্ন — ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`);
-                if (result.schemaVersion === 2) {
+                if (result.schemaVersion >= 2) {
                     showToast('Google Sheets থেকে ডাটা সিংক হয়েছে! ☁️', 'success');
                 }
             } else {
@@ -301,6 +622,8 @@
         try {
             const body = { action, ...payload };
             const result = await apiRequest('POST', body);
+            if (handleAuthFailureResult(result)) return;
+
             if (result && result.success) {
                 setSyncStatus('connected', `✅ সেভ হয়েছে — ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`);
             } else {
@@ -326,6 +649,10 @@
                 action: 'sync',
                 entries: entries
             });
+            if (handleAuthFailureResult(result)) {
+                isSyncing = false;
+                return;
+            }
 
             if (result && result.success) {
                 setSyncStatus('connected', `✅ ফুল সিংক সম্পন্ন — ${result.count} এন্ট্রি`);
@@ -347,11 +674,10 @@
         setSyncStatus('syncing', '🔄 সংযোগ পরীক্ষা হচ্ছে...');
 
         try {
-            const response = await fetch(url);
-            const data = await response.json();
-            return Boolean(data && data.success !== undefined);
+            const data = await fetchStatus(url);
+            return data && data.success !== undefined ? data : null;
         } catch (error) {
-            return false;
+            return null;
         }
     }
 
@@ -370,6 +696,21 @@
         setupModal.classList.remove('active');
     }
 
+    async function copyShareLink() {
+        const url = apiUrlInput.value.trim() || getApiUrl();
+        if (!url || !url.startsWith('https://script.google.com/')) {
+            showToast('আগে সঠিক Web App URL দিন!', 'error');
+            return;
+        }
+        const shareUrl = `${window.location.origin}${window.location.pathname}?api=${encodeURIComponent(url)}`;
+        try {
+            await navigator.clipboard.writeText(shareUrl);
+            showToast('📲 অটো-লিংক কপি হয়েছে! এই লিংকটি ফোনে বুকমার্ক করলে আর URL বসাতে হবে না।', 'success');
+        } catch (e) {
+            showToast('কপি ব্যর্থ হয়েছে!', 'error');
+        }
+    }
+
     async function handleSetup(e) {
         e.preventDefault();
         const url = apiUrlInput.value.trim();
@@ -385,15 +726,18 @@
         }
 
         showToast('সংযোগ পরীক্ষা হচ্ছে...', 'info');
-        const success = await testConnection(url);
+        const status = await testConnection(url);
 
-        if (success) {
+        if (status) {
             setApiUrl(url);
             updateSyncUI();
             closeSetupModal();
             showToast('✅ Google Sheets সংযুক্ত হয়েছে!', 'success');
 
-            if (entries.length > 0) {
+            if (status.authSupported) {
+                clearAuthSession();
+                showAuthScreen(status.configured ? 'login' : 'setup');
+            } else if (entries.length > 0) {
                 const shouldSync = confirm(`আপনার ${entries.length}টি লোকাল এন্ট্রি আছে। Google Sheets এ আপলোড করতে চান?\n(আগে থেকেই Google Sheet এ ডাটা থাকলে Cancel দিন — তাহলে Sheet থেকে লোড হবে)`);
                 if (shouldSync) {
                     await fullSyncToSheet();
@@ -415,11 +759,13 @@
             return;
         }
 
-        if (!confirm('Google Sheets সংযোগ বিচ্ছিন্ন করতে চান? ডাটা লোকালে থাকবে।')) return;
+        if (!confirm('Google Sheets সংযোগ বিচ্ছিন্ন করতে চান?')) return;
 
         clearApiUrl();
+        clearAuthSession();
         updateSyncUI();
         closeSetupModal();
+        hideAuthScreen();
         showToast('সংযোগ বিচ্ছিন্ন হয়েছে 🔌', 'info');
     }
 
@@ -427,11 +773,11 @@
     // Apps Script Code for Copy (Synced with google-apps-script.js)
     // ===========================
     const APPS_SCRIPT_CODE = `// =============================================
-// Google Apps Script — ধার খাতা (Loan Tracker)
+// Google Apps Script — ধার খাতা (Loan & Repayment Tracker)
+// with Secure Login (ScriptProperties Auth)
 // =============================================
 // এই কোডটি Google Apps Script Editor এ পেস্ট করুন।
-// এটি আপনার Google Sheet কে একটি API হিসেবে কাজ করাবে।
-// পুরানো LoanData শীটের সব ডাটা অক্ষত রেখে পরিশোধের কলাম ও RepaymentHistory ট্যাব যুক্ত করে।
+// পুরানো LoanData শীটের সব ডাটা অক্ষত রেখে লগইন নিরাপত্তা, পরিশোধের কলাম ও RepaymentHistory ট্যাব যুক্ত করে।
 
 const SHEET_NAME = 'LoanData';
 const HISTORY_SHEET_NAME = 'RepaymentHistory';
@@ -460,6 +806,158 @@ const HISTORY_HEADERS = [
   'Note'
 ];
 
+// =============================================
+// Authentication Helpers (PropertiesService)
+// =============================================
+function hashPassword(password, salt) {
+  const raw = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    String(salt) + ':' + String(password),
+    Utilities.Charset.UTF_8
+  );
+  return raw.map(b => ('0' + (b & 0xFF).toString(16)).slice(-2)).join('');
+}
+
+function isAuthConfigured() {
+  const props = PropertiesService.getScriptProperties();
+  return Boolean(props.getProperty('AUTH_USER') && props.getProperty('AUTH_PASS_HASH'));
+}
+
+function getStoredTokens() {
+  const props = PropertiesService.getScriptProperties();
+  const raw = props.getProperty('AUTH_TOKENS');
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveStoredTokens(tokens) {
+  const props = PropertiesService.getScriptProperties();
+  // Keep latest 10 active device tokens
+  const trimmed = tokens.slice(-10);
+  props.setProperty('AUTH_TOKENS', JSON.stringify(trimmed));
+}
+
+function issueToken() {
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  const tokens = getStoredTokens();
+  tokens.push(token);
+  saveStoredTokens(tokens);
+  return token;
+}
+
+function isValidToken(token) {
+  if (!token) return false;
+  if (!isAuthConfigured()) return false;
+  const tokens = getStoredTokens();
+  return tokens.indexOf(String(token)) !== -1;
+}
+
+// Run this function manually from Apps Script Editor if you ever forget your password!
+// এটি চালালে শুধু লগইন পাসওয়ার্ড রিসেট হবে — আপনার কোনো ধারের ডাটা ডিলিট হবে না।
+function resetAuthFromEditor() {
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty('AUTH_USER');
+  props.deleteProperty('AUTH_SALT');
+  props.deleteProperty('AUTH_PASS_HASH');
+  props.deleteProperty('AUTH_TOKENS');
+}
+
+function handleSetupAuth(body) {
+  if (isAuthConfigured()) {
+    return sendJSON({ success: false, error: 'অ্যাকাউন্ট ইতিমধ্যে সেটআপ করা আছে! লগইন করুন।' });
+  }
+
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+
+  if (username.length < 3) {
+    return sendJSON({ success: false, error: 'ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে!' });
+  }
+  if (password.length < 4) {
+    return sendJSON({ success: false, error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে!' });
+  }
+
+  const salt = Utilities.getUuid();
+  const passHash = hashPassword(password, salt);
+
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('AUTH_USER', username);
+  props.setProperty('AUTH_SALT', salt);
+  props.setProperty('AUTH_PASS_HASH', passHash);
+
+  const token = issueToken();
+  return sendJSON({ success: true, token: token, username: username });
+}
+
+function handleLogin(body) {
+  if (!isAuthConfigured()) {
+    return sendJSON({ success: false, code: 'SETUP_REQUIRED', error: 'প্রথমে অ্যাকাউন্ট তৈরি করুন।' });
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const storedUser = String(props.getProperty('AUTH_USER') || '').trim().toLowerCase();
+  const storedSalt = String(props.getProperty('AUTH_SALT') || '');
+  const storedHash = String(props.getProperty('AUTH_PASS_HASH') || '');
+
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+
+  if (!username || !password) {
+    return sendJSON({ success: false, error: 'ইউজারনেম এবং পাসওয়ার্ড দিন!' });
+  }
+
+  const inputHash = hashPassword(password, storedSalt);
+  if (username !== storedUser || inputHash !== storedHash) {
+    return sendJSON({ success: false, error: 'ইউজারনেম বা পাসওয়ার্ড ভুল হয়েছে!' });
+  }
+
+  const token = issueToken();
+  return sendJSON({ success: true, token: token, username: storedUser });
+}
+
+function handleLogout(body) {
+  const token = String(body.token || '');
+  if (token) {
+    const tokens = getStoredTokens().filter(t => t !== token);
+    saveStoredTokens(tokens);
+  }
+  return sendJSON({ success: true });
+}
+
+function handleChangePassword(body) {
+  if (!isValidToken(body.token)) {
+    return sendJSON({ success: false, code: 'AUTH_REQUIRED', error: 'লগইন মেয়াদ শেষ হয়েছে, আবার লগইন করুন।' });
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const storedSalt = String(props.getProperty('AUTH_SALT') || '');
+  const storedHash = String(props.getProperty('AUTH_PASS_HASH') || '');
+  const oldPassword = String(body.oldPassword || '');
+  const newPassword = String(body.newPassword || '');
+
+  if (hashPassword(oldPassword, storedSalt) !== storedHash) {
+    return sendJSON({ success: false, error: 'পুরানো পাসওয়ার্ড সঠিক নয়!' });
+  }
+  if (newPassword.length < 4) {
+    return sendJSON({ success: false, error: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে!' });
+  }
+
+  const newSalt = Utilities.getUuid();
+  const newHash = hashPassword(newPassword, newSalt);
+  props.setProperty('AUTH_SALT', newSalt);
+  props.setProperty('AUTH_PASS_HASH', newHash);
+  props.setProperty('AUTH_TOKENS', JSON.stringify([]));
+
+  const newToken = issueToken();
+  return sendJSON({ success: true, token: newToken, message: 'পাসওয়ার্ড পরিবর্তন হয়েছে!' });
+}
+
+// ---- Setup: LoanData Sheet Headers (Backward-Compatible) ----
 function setupSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(SHEET_NAME);
@@ -488,6 +986,7 @@ function setupSheet() {
   return sheet;
 }
 
+// ---- Setup: RepaymentHistory Sheet ----
 function setupHistorySheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(HISTORY_SHEET_NAME);
@@ -533,6 +1032,7 @@ function setColumnWidths(sheet) {
   sheet.setColumnWidth(10, 260);
 }
 
+// ---- Date formatting helper for Google Sheets Date objects ----
 function formatCellDate(val, includeTime) {
   if (!val) return '';
   if (val instanceof Date) {
@@ -544,6 +1044,7 @@ function formatCellDate(val, includeTime) {
   return String(val);
 }
 
+// ---- Human-readable repayment history summary ----
 function formatRepaymentSummary(repayments) {
   if (!Array.isArray(repayments) || repayments.length === 0) return '';
   const sorted = repayments.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
@@ -556,6 +1057,7 @@ function formatRepaymentSummary(repayments) {
     .join(' | ');
 }
 
+// ---- Build row values from entry object ----
 function entryToRow(entry) {
   const amount = Number(entry.amount) || 0;
   const repayments = Array.isArray(entry.repayments) ? entry.repayments : [];
@@ -582,6 +1084,7 @@ function entryToRow(entry) {
   ];
 }
 
+// ---- Sync RepaymentHistory tab for a single loan ----
 function syncHistoryForLoan(entry) {
   const hSheet = setupHistorySheet();
   const lastRow = hSheet.getLastRow();
@@ -666,13 +1169,44 @@ function rebuildHistorySheet(entries) {
   }
 }
 
+// ---- Handle GET requests ----
 function doGet(e) {
   try {
+    const params = (e && e.parameter) ? e.parameter : {};
+
+    // Public status check returns NO data, only whether auth account has been configured
+    if (params.action === 'status') {
+      return sendJSON({
+        success: true,
+        schemaVersion: 3,
+        authSupported: true,
+        configured: isAuthConfigured()
+      });
+    }
+
+    if (!isAuthConfigured()) {
+      return sendJSON({
+        success: false,
+        code: 'SETUP_REQUIRED',
+        configured: false,
+        error: 'প্রথমে অ্যাকাউন্ট তৈরি করুন।'
+      });
+    }
+
+    if (!isValidToken(params.token)) {
+      return sendJSON({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        configured: true,
+        error: 'লগইন প্রয়োজন।'
+      });
+    }
+
     const sheet = setupSheet();
     const lastRow = sheet.getLastRow();
 
     if (lastRow <= 1) {
-      return sendJSON({ success: true, schemaVersion: 2, data: [] });
+      return sendJSON({ success: true, schemaVersion: 3, authSupported: true, data: [] });
     }
 
     const data = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
@@ -708,16 +1242,31 @@ function doGet(e) {
         };
       });
 
-    return sendJSON({ success: true, schemaVersion: 2, data: entries });
+    return sendJSON({ success: true, schemaVersion: 3, authSupported: true, data: entries });
   } catch (error) {
     return sendJSON({ success: false, error: error.message });
   }
 }
 
+// ---- Handle POST requests ----
 function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     const action = body.action;
+
+    // Auth endpoints (public)
+    if (action === 'setupAuth') return handleSetupAuth(body);
+    if (action === 'login') return handleLogin(body);
+    if (action === 'logout') return handleLogout(body);
+    if (action === 'changePassword') return handleChangePassword(body);
+
+    // Data endpoints require valid auth token
+    if (!isAuthConfigured()) {
+      return sendJSON({ success: false, code: 'SETUP_REQUIRED', error: 'প্রথমে অ্যাকাউন্ট তৈরি করুন।' });
+    }
+    if (!isValidToken(body.token)) {
+      return sendJSON({ success: false, code: 'AUTH_REQUIRED', error: 'লগইন মেয়াদ শেষ হয়েছে, আবার লগইন করুন।' });
+    }
 
     switch (action) {
       case 'add':
@@ -1618,6 +2167,23 @@ function sendJSON(obj) {
             });
         });
 
+        // Auth events
+        authForm.addEventListener('submit', handleAuthSubmit);
+        toggleAuthPass.addEventListener('click', function () {
+            const isPass = authPassword.type === 'password';
+            authPassword.type = isPass ? 'text' : 'password';
+            toggleAuthPass.textContent = isPass ? '🙈' : '👁️';
+        });
+        authOpenSetupBtn.addEventListener('click', openSetupModal);
+        logoutBtn.addEventListener('click', handleLogout);
+        changePassBtn.addEventListener('click', openChangePassModal);
+        changePassClose.addEventListener('click', closeChangePassModal);
+        cancelChangePassBtn.addEventListener('click', closeChangePassModal);
+        changePassForm.addEventListener('submit', handleChangePassword);
+        changePassModal.addEventListener('click', function (e) {
+            if (e.target === changePassModal) closeChangePassModal();
+        });
+
         // Sync events
         setupBtn.addEventListener('click', openSetupModal);
         setupModalClose.addEventListener('click', closeSetupModal);
@@ -1625,6 +2191,7 @@ function sendJSON(obj) {
             if (e.target === setupModal) closeSetupModal();
         });
         setupForm.addEventListener('submit', handleSetup);
+        copyShareLinkBtn.addEventListener('click', copyShareLink);
         disconnectBtn.addEventListener('click', handleDisconnect);
         copyScriptBtn.addEventListener('click', copyScript);
 
@@ -1643,6 +2210,7 @@ function sendJSON(obj) {
                 if (editModal.classList.contains('active')) closeEditModal();
                 if (repayModal.classList.contains('active')) closeRepayModal();
                 if (setupModal.classList.contains('active')) closeSetupModal();
+                if (changePassModal.classList.contains('active')) closeChangePassModal();
             }
         });
     }

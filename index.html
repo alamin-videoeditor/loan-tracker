@@ -9,12 +9,66 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="app-container">
-        <!-- Background Decorations -->
-        <div class="bg-orb bg-orb-1"></div>
-        <div class="bg-orb bg-orb-2"></div>
-        <div class="bg-orb bg-orb-3"></div>
+    <!-- Background Decorations -->
+    <div class="bg-orb bg-orb-1"></div>
+    <div class="bg-orb bg-orb-2"></div>
+    <div class="bg-orb bg-orb-3"></div>
 
+    <!-- Login / Account Setup Screen -->
+    <div class="auth-screen hidden" id="authScreen">
+        <div class="auth-card">
+            <div class="auth-logo">
+                <div class="logo-icon">
+                    <svg width="42" height="42" viewBox="0 0 32 32" fill="none">
+                        <rect width="32" height="32" rx="8" fill="url(#authLogoGrad)"/>
+                        <path d="M8 12h16M8 16h16M8 20h10" stroke="white" stroke-width="2" stroke-linecap="round"/>
+                        <circle cx="24" cy="22" r="4" fill="#4ade80" stroke="white" stroke-width="1.5"/>
+                        <path d="M22.5 22l1 1 2-2" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+                        <defs>
+                            <linearGradient id="authLogoGrad" x1="0" y1="0" x2="32" y2="32">
+                                <stop stop-color="#6366f1"/>
+                                <stop offset="1" stop-color="#8b5cf6"/>
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                </div>
+                <h1 id="authTitle">🔐 ধার খাতা — লগইন</h1>
+                <p class="auth-subtitle" id="authSubtitle">আপনার হিসাব দেখতে ইউজারনেম ও পাসওয়ার্ড দিন</p>
+            </div>
+
+            <div class="auth-error hidden" id="authErrorMsg"></div>
+
+            <form id="authForm" class="entry-form">
+                <div class="form-group">
+                    <label for="authUsername"><span class="label-icon">👤</span> ইউজারনেম</label>
+                    <input type="text" id="authUsername" placeholder="যেমন: alamin" autocomplete="username" required>
+                </div>
+                <div class="form-group">
+                    <label for="authPassword"><span class="label-icon">🔑</span> পাসওয়ার্ড</label>
+                    <div class="password-input-wrap">
+                        <input type="password" id="authPassword" placeholder="পাসওয়ার্ড লিখুন" autocomplete="current-password" required>
+                        <button type="button" class="btn-toggle-pass" id="toggleAuthPass" title="পাসওয়ার্ড দেখুন/লুকান">👁️</button>
+                    </div>
+                </div>
+                <div class="form-group hidden" id="authConfirmGroup">
+                    <label for="authConfirmPassword"><span class="label-icon">✅</span> পাসওয়ার্ড নিশ্চিত করুন</label>
+                    <input type="password" id="authConfirmPassword" placeholder="আবার পাসওয়ার্ড লিখুন" autocomplete="new-password">
+                </div>
+                <button type="submit" class="btn-add btn-auth-submit" id="authSubmitBtn">
+                    <span class="btn-icon">🔓</span>
+                    লগইন করুন
+                </button>
+            </form>
+
+            <div class="auth-footer-actions">
+                <button type="button" class="btn-auth-setup-link" id="authOpenSetupBtn">
+                    ⚙️ Google Sheet URL সেটআপ / পরিবর্তন
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-container" id="appContainer">
         <!-- Header -->
         <header class="header">
             <div class="header-content">
@@ -64,13 +118,20 @@
                     <span class="sync-status-text" id="syncStatusText">Google Sheets সংযুক্ত নয়</span>
                 </div>
                 <div class="sync-right">
+                    <span class="auth-user-badge hidden" id="authUserBadge">👤 <span id="authUserLabel"></span></span>
                     <button class="btn-sync" id="syncNowBtn" title="এখনই সিংক করুন">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6"/><path d="M2.5 11.5a10 10 0 0 1 18.8-4.3M21.5 12.5a10 10 0 0 1-18.8 4.3"/></svg>
                         সিংক
                     </button>
+                    <button class="btn-setup" id="changePassBtn" title="পাসওয়ার্ড পরিবর্তন">
+                        🔑 পাসওয়ার্ড
+                    </button>
                     <button class="btn-setup" id="setupBtn" title="Google Sheets সেটআপ">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                         সেটআপ
+                    </button>
+                    <button class="btn-logout hidden" id="logoutBtn" title="লগআউট">
+                        🚪 লগআউট
                     </button>
                 </div>
             </div>
@@ -447,6 +508,10 @@
                             <span class="btn-icon">🔗</span>
                             সংযুক্ত করুন
                         </button>
+                        <button type="button" class="btn-clear" id="copyShareLinkBtn" title="অন্য ডিভাইসে বারবার URL না বসিয়ে সরাসরি খোলার লিংক কপি করুন">
+                            <span class="btn-icon">📲</span>
+                            অটো-লিংক কপি
+                        </button>
                         <button type="button" class="btn-clear" id="disconnectBtn">
                             <span class="btn-icon">🔌</span>
                             সংযোগ বিচ্ছিন্ন
@@ -454,6 +519,36 @@
                     </div>
                 </form>
             </div>
+        </div>
+    </div>
+
+    <!-- Change Password Modal -->
+    <div class="modal-overlay" id="changePassModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>🔑 পাসওয়ার্ড পরিবর্তন</h3>
+                <button class="modal-close" id="changePassClose">&times;</button>
+            </div>
+            <form id="changePassForm" class="entry-form modal-form">
+                <div class="form-grid modal-grid">
+                    <div class="form-group">
+                        <label for="oldPassword"><span class="label-icon">🔒</span> বর্তমান পাসওয়ার্ড</label>
+                        <input type="password" id="oldPassword" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="newPassword"><span class="label-icon">🔑</span> নতুন পাসওয়ার্ড</label>
+                        <input type="password" id="newPassword" minlength="4" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="confirmNewPassword"><span class="label-icon">✅</span> নতুন পাসওয়ার্ড নিশ্চিত করুন</label>
+                        <input type="password" id="confirmNewPassword" minlength="4" required>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn-add"><span class="btn-icon">💾</span> পরিবর্তন করুন</button>
+                    <button type="button" class="btn-clear" id="cancelChangePassBtn"><span class="btn-icon">❌</span> বাতিল</button>
+                </div>
+            </form>
         </div>
     </div>
 
